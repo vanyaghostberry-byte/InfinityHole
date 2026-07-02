@@ -3,6 +3,37 @@
 --          JJS SCRIPT WITH GUI
 -- ============================================
 
+-- Solar compatibility and safety checks
+local function checkEnvironment()
+    -- Check if we're in Roblox
+    if not game then
+        error("❌ Не запущено в Roblox!")
+        return false
+    end
+    
+    -- Wait for game to load (Solar compatibility)
+    if not game:IsLoaded() then
+        game.Loaded:Wait()
+    end
+    
+    -- Wait for local player
+    if not game.Players.LocalPlayer then
+        game.Players:WaitForChild("LocalPlayer")
+    end
+    
+    -- Check if game is running
+    if not game:GetService("RunService"):IsRunning() then
+        warn("⚠️ Игра не запущена, некоторые функции могут не работать")
+    end
+    
+    return true
+end
+
+-- Run environment check
+if not checkEnvironment() then
+    return
+end
+
 local player = game.Players.LocalPlayer
 local character = player.Character or player.CharacterAdded:Wait()
 local humanoid = character:WaitForChild("Humanoid")
@@ -24,6 +55,9 @@ local flySpeed = 50
 local speedMultiplier = 2
 local flyBodyVelocity = nil
 local flyBodyGyro = nil
+local flyConn = nil
+local noclipConn = nil
+local aimbotEnabled = false
 
 -- ============ СОЗДАЕМ GUI ============
 local screenGui = Instance.new("ScreenGui")
@@ -32,8 +66,8 @@ screenGui.Parent = playerGui
 screenGui.ResetOnSpawn = false
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 420, 0, 500)
-frame.Position = UDim2.new(0.5, -210, 0.5, -250)
+frame.Size = UDim2.new(0, 420, 0, 550)
+frame.Position = UDim2.new(0.5, -210, 0.5, -275)
 frame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
 frame.BackgroundTransparency = 0.05
 frame.BorderSizePixel = 3
@@ -118,12 +152,10 @@ local function toggleFly()
             end
         end)
         
-        game:GetService("RunService").Heartbeat:Connect(function()
+        local flyConnection = game:GetService("RunService").Heartbeat:Connect(function()
             if not flyEnabled or not rootPart then return end
-20:53
-
-
-local moveDirection = Vector3.new(0, 0, 0)
+            
+            local moveDirection = Vector3.new(0, 0, 0)
             if userInput:IsKeyDown(Enum.KeyCode.W) then moveDirection = moveDirection + cam.CFrame.LookVector end
             if userInput:IsKeyDown(Enum.KeyCode.S) then moveDirection = moveDirection - cam.CFrame.LookVector end
             if userInput:IsKeyDown(Enum.KeyCode.A) then moveDirection = moveDirection - cam.CFrame.RightVector end
@@ -136,7 +168,12 @@ local moveDirection = Vector3.new(0, 0, 0)
             end
             flyBodyVelocity.Velocity = moveDirection
         end)
+        flyConn = flyConnection
     else
+        if flyConn then
+            flyConn:Disconnect()
+            flyConn = nil
+        end
         if flyBodyVelocity then flyBodyVelocity:Destroy() end
         if flyBodyGyro then flyBodyGyro:Destroy() end
         humanoid.PlatformStand = false
@@ -157,9 +194,8 @@ end
 local function toggleNoclip()
     noclipEnabled = not noclipEnabled
     if noclipEnabled then
-        character:FindFirstChild("HumanoidRootPart").CanCollide = false
-        game:GetService("RunService").Stepped:Connect(function()
-            if noclipEnabled and character and character:FindFirstChild("HumanoidRootPart") then
+        local conn = game:GetService("RunService").Stepped:Connect(function()
+            if noclipEnabled and character then
                 for _, part in pairs(character:GetDescendants()) do
                     if part:IsA("BasePart") then
                         part.CanCollide = false
@@ -167,19 +203,116 @@ local function toggleNoclip()
                 end
             end
         end)
+        noclipConn = conn
     else
-        for _, part in pairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                part.CanCollide = true
+        if noclipConn then
+            noclipConn:Disconnect()
+            noclipConn = nil
+        end
+        if character then
+            for _, part in pairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = true
+                end
             end
+        end
+    end
+end
+
+-- ESP
+local espBoxes = {}
+local function toggleESP()
+    espEnabled = not espEnabled
+    
+    if espEnabled then
+        for _, player in ipairs(game.Players:GetPlayers()) do
+            if player ~= game.Players.LocalPlayer and player.Character then
+                local highlight = Instance.new("Highlight")
+                highlight.Name = "ESP_" .. player.Name
+                highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                highlight.FillTransparency = 0.5
+                highlight.OutlineTransparency = 0
+                highlight.Parent = player.Character
+                espBoxes[player.Name] = highlight
+            end
+        end
+        
+        -- Auto-add ESP for new players
+        game.Players.PlayerAdded:Connect(function(player)
+            player.CharacterAdded:Connect(function(char)
+                if espEnabled and player ~= game.Players.LocalPlayer then
+                    local highlight = Instance.new("Highlight")
+                    highlight.Name = "ESP_" .. player.Name
+                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    highlight.FillTransparency = 0.5
+                    highlight.OutlineTransparency = 0
+                    highlight.Parent = char
+                    espBoxes[player.Name] = highlight
+                end
+            end)
+        end)
+    else
+        -- Remove all ESP boxes
+        for playerName, highlight in pairs(espBoxes) do
+            if highlight then
+                highlight:Destroy()
+            end
+        end
+        espBoxes = {}
+    end
+end
+
+-- TELEPORT TO MOUSE
+local function teleportToMouse()
+    local mouse = player:GetMouse()
+    local target = mouse.Hit
+    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+    if rootPart then
+        rootPart.CFrame = CFrame.new(target.Position + Vector3.new(0, 3, 0))
+    end
+end
+
+-- AIMBOT
+local aimbotConnection = nil
+local function toggleAimbot()
+    aimbotEnabled = not aimbotEnabled
+    
+    if aimbotEnabled then
+        aimbotConnection = game:GetService("RunService").Heartbeat:Connect(function()
+            if not aimbotEnabled or not character then return end
+            
+            local targetPlayer = nil
+            local closestDistance = math.huge
+            
+            for _, playerObj in ipairs(game.Players:GetPlayers()) do
+                if playerObj ~= player and playerObj.Character and playerObj.Character:FindFirstChild("HumanoidRootPart") then
+                    local distance = (character.HumanoidRootPart.Position - playerObj.Character.HumanoidRootPart.Position).Magnitude
+                    if distance < closestDistance then
+                        closestDistance = distance
+                        targetPlayer = playerObj
+                    end
+                end
+            end
+            
+            if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                local camera = workspace.CurrentCamera
+                camera.CFrame = CFrame.new(camera.CFrame.Position, targetPlayer.Character.HumanoidRootPart.Position)
+            end
+        end)
+    else
+        if aimbotConnection then
+            aimbotConnection:Disconnect()
+            aimbotConnection = nil
         end
     end
 end
 
 -- ============ СОЗДАЕМ КНОПКИ ============
 local toggles = {}
-local toggleNames = {"🪁  FLY", "💨  SPEED", "🚫  NOCLIP", "👁️  ESP"}
-local toggleStates = {false, false, false, false}
+local toggleNames = {"🪁  FLY", "💨  SPEED", "🚫  NOCLIP", "👁️  ESP", "🎯  AIMBOT"}
+local toggleStates = {false, false, false, false, false}
 
 for i, name in ipairs(toggleNames) do
     local yPos = 55 + (i-1) * 55
@@ -226,8 +359,7 @@ end)
 
 toggles[4].MouseButton1Click:Connect(function()
     toggleStates[4] = not toggleStates[4]
-20:53
-toggles[4].Text = "👁️  ESP [" .. (toggleStates[4] and "ON" or "OFF") .. "]"
+    toggles[4].Text = "👁️  ESP [" .. (toggleStates[4] and "ON" or "OFF") .. "]"
     toggles[4].BackgroundColor3 = toggleStates[4] and Color3.fromRGB(0, 200, 50) or Color3.fromRGB(50, 50, 70)
     toggleESP()
 end)
@@ -235,9 +367,17 @@ end)
 -- ============ ДОПОЛНИТЕЛЬНЫЕ КНОПКИ ============
 
 -- Слайдер скорости флая
+-- Aimbot button
+toggles[5].MouseButton1Click:Connect(function()
+    toggleStates[5] = not toggleStates[5]
+    toggles[5].Text = "🎯  AIMBOT [" .. (toggleStates[5] and "ON" or "OFF") .. "]"
+    toggles[5].BackgroundColor3 = toggleStates[5] and Color3.fromRGB(0, 200, 50) or Color3.fromRGB(50, 50, 70)
+    toggleAimbot()
+end)
+
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Size = UDim2.new(0.4, 0, 0, 30)
-speedLabel.Position = UDim2.new(0.05, 0, 0, 280)
+speedLabel.Position = UDim2.new(0.05, 0, 0, 335)
 speedLabel.BackgroundTransparency = 1
 speedLabel.Text = "FLY SPEED: 50"
 speedLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
@@ -248,7 +388,7 @@ speedLabel.Parent = frame
 
 local speedSlider = Instance.new("TextBox")
 speedSlider.Size = UDim2.new(0.3, 0, 0, 30)
-speedSlider.Position = UDim2.new(0.5, 0, 0, 280)
+speedSlider.Position = UDim2.new(0.5, 0, 0, 335)
 speedSlider.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
 speedSlider.BackgroundTransparency = 0
 speedSlider.Text = "50"
@@ -275,7 +415,7 @@ end)
 -- INFINITE JUMP
 local jumpBtn = Instance.new("TextButton")
 jumpBtn.Size = UDim2.new(0.9, 0, 0, 40)
-jumpBtn.Position = UDim2.new(0.05, 0, 0, 330)
+jumpBtn.Position = UDim2.new(0.05, 0, 0, 385)
 jumpBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
 jumpBtn.BackgroundTransparency = 0
 jumpBtn.Text = "🦘  INFINITE JUMP [OFF]"
@@ -307,10 +447,31 @@ jumpBtn.MouseButton1Click:Connect(function()
     end
 end)
 
+-- TELEPORT TO MOUSE
+local teleportBtn = Instance.new("TextButton")
+teleportBtn.Size = UDim2.new(0.4, 0, 0, 40)
+teleportBtn.Position = UDim2.new(0.05, 0, 0, 440)
+teleportBtn.BackgroundColor3 = Color3.fromRGB(70, 100, 200)
+teleportBtn.BackgroundTransparency = 0
+teleportBtn.Text = "🚀  TELEPORT"
+teleportBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+teleportBtn.TextSize = 15
+teleportBtn.Font = Enum.Font.GothamBold
+teleportBtn.Parent = frame
+
+local teleportCorner = Instance.new("UICorner")
+teleportCorner.CornerRadius = UDim.new(0, 8)
+teleportCorner.Parent = teleportBtn
+
+teleportBtn.MouseButton1Click:Connect(function()
+    teleportToMouse()
+    status.Text = "✅ Телепортирован к курсору"
+end)
+
 -- ============ СТАТУС ============
 local status = Instance.new("TextLabel")
 status.Size = UDim2.new(1, -20, 0, 30)
-status.Position = UDim2.new(0, 10, 0, 390)
+status.Position = UDim2.new(0, 10, 0, 495)
 status.BackgroundTransparency = 1
 status.Text = "✅ Готов к работе"
 status.TextColor3 = Color3.fromRGB(100, 255, 150)
@@ -330,13 +491,54 @@ local function blinkBorder()
 end
 coroutine.wrap(blinkBorder)()
 
+-- Notification function
+local function notify(message, color)
+    status.Text = message
+    status.TextColor3 = color or Color3.fromRGB(100, 255, 150)
+    task.wait(3)
+    if status.Text == message then
+        status.Text = "✅ Готов к работе"
+        status.TextColor3 = Color3.fromRGB(100, 255, 150)
+    end
+end
+
+-- Keybinds system
+userInput.InputBegan:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.Delete then
+        if flyEnabled then toggleFly() end
+        if speedHackEnabled then toggleSpeed() end
+        if noclipEnabled then toggleNoclip() end
+        if espEnabled then toggleESP() end
+        if aimbotEnabled then toggleAimbot() end
+        screenGui:Destroy()
+        notify("🗑️  Скрипт закрыт", Color3.fromRGB(255, 100, 100))
+    elseif input.KeyCode == Enum.KeyCode.Insert then
+        flyEnabled = not flyEnabled
+        toggleFly()
+        notify("🪁  FLY " .. (flyEnabled and "включен" or "выключен"))
+    elseif input.KeyCode == Enum.KeyCode.Home then
+        teleportToMouse()
+        notify("🚀  Телепортирован к курсору")
+    end
+end)
+
 -- ============ ВЫВОД В КОНСОЛЬ ============
 print("========================================")
-print("🔥  INFINITY HOLE - FULL SOFT")
+print("🔥  INFINITY HOLE - FULL SOFT v2.0")
 print("📦 Скрипт успешно загружен!")
 print("🪁  FLY - Пробел вверх, Shift вниз")
 print("💨  SPEED - Увеличение скорости")
 print("🚫  NOCLIP - Проход сквозь стены")
-print("👁️  ESP - В разработке")
+print("👁️  ESP - Подсветка игроков")
+print("🎯  AIMBOT - Автоматическое прицеливание")
+print("🦘  INFINITE JUMP - Бесконечный прыжок")
+print("🚀  TELEPORT - Телепорт к курсору")
+print("⌨️  КЛАВИШИ:")
+print("   INSERT - Вкл/выкл FLY")
+print("   DELETE - Закрыть скрипт")
+print("   HOME - Телепорт к курсору")
+print("✅  Совместимость: Solar, Synapse X, KRNL")
 print("💬  Discord: https://discord.gg/GUJAfcDgbN")
 print("========================================")
+
+notify("✅ Скрипт загружен! Используйте INSERT/DELETE/HOME")
